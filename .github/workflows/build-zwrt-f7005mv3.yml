@@ -179,6 +179,14 @@ jobs:
 
           ./scripts/feeds update -i luci
           ./scripts/feeds install -a
+          # ---- OAF: inject kmod-oaf kernel module sources (built against this kernel tree) ----
+          rm -rf package/oaf /tmp/OpenAppFilter
+          mkdir -p package/oaf
+          git clone --depth 1 --filter=blob:none --sparse -b master https://github.com/destan19/OpenAppFilter.git /tmp/OpenAppFilter
+          git -C /tmp/OpenAppFilter sparse-checkout set oaf
+          cp -a /tmp/OpenAppFilter/oaf/. package/oaf/
+          rm -rf /tmp/OpenAppFilter
+          test -f package/oaf/Makefile && echo "OAF kernel module sources injected"
 
           cat > .config <<'EOF'
           CONFIG_TARGET_zte=y
@@ -274,6 +282,7 @@ jobs:
           CONFIG_PACKAGE_nano=y
           CONFIG_PACKAGE_lsblk=y
           CONFIG_PACKAGE_blkid=y
+          CONFIG_PACKAGE_kmod-oaf=y
           EOF
 
           make defconfig
