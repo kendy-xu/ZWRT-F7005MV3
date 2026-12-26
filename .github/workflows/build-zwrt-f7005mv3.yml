@@ -279,7 +279,11 @@ jobs:
 
           make defconfig
           make download -j"$(nproc)"
-          (set +o pipefail; yes "" | make -j"$(nproc)") || make -j"$(nproc)" < /dev/null
+          (set +o pipefail; yes "" | make -j"$(nproc)") || { \
+            echo "::group::verbose serial retry (V=s)"; \
+            make -j1 V=s < /dev/null; \
+            echo "::endgroup::"; \
+          }
 
           cp -v bin/targets/zte/zx279133/*f7005mv3*squashfs-sysupgrade.bin ../release_assets/zwrt-f7005mv3-full-squashfs-sysupgrade.bin
           cp -v bin/targets/zte/zx279133/*f7005mv3*.manifest ../release_assets/zwrt-f7005mv3-full.manifest
