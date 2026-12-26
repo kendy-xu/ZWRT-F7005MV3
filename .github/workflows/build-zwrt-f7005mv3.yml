@@ -180,6 +180,16 @@ jobs:
           ./scripts/feeds update -i luci
           ./scripts/feeds install -a
 
+          # --- OAF 7.0.2 (official destan19/OpenAppFilter tag v7.0.2) ---
+          # Remove the legacy 6.x feed links so kmod-oaf is not defined twice.
+          rm -f package/feeds/packages/open-app-filter
+          rm -f package/feeds/luci/luci-app-appfilter
+          git clone --depth 1 -b v7.0.2 https://github.com/destan19/OpenAppFilter.git /tmp/OpenAppFilter
+          cp -a /tmp/OpenAppFilter/oaf package/oaf
+          cp -a /tmp/OpenAppFilter/open-app-filter package/open-app-filter
+          cp -a /tmp/OpenAppFilter/luci-app-oaf package/luci-app-oaf
+          echo "OAF 7.0.2 source installed:"; cat package/open-app-filter/files/oaf_version
+
           cat > .config <<'EOF'
           CONFIG_TARGET_zte=y
           CONFIG_TARGET_zte_zx279133=y
@@ -275,20 +285,26 @@ jobs:
           CONFIG_PACKAGE_lsblk=y
           CONFIG_PACKAGE_blkid=y
           CONFIG_PACKAGE_kmod-oaf=y
-          CONFIG_PACKAGE_luci-app-appfilter=y
+          CONFIG_PACKAGE_appfilter=y
+          CONFIG_PACKAGE_luci-app-oaf=y
+          CONFIG_PACKAGE_luci-i18n-oaf-zh-cn=y
+          CONFIG_PACKAGE_libsqlite3-0=y
+          CONFIG_PACKAGE_libuci-lua=y
           EOF
 
           make defconfig
           make download -j"$(nproc)"
 
-          # Linux 7.3 removed strncpy() and builds with -Werror=implicit-function-declaration.
-          # Provide a local equivalent and rewrite OAF's strncpy() calls in the prepared tree.
-          make package/feeds/packages/open-app-filter/prepare V=s
+          # Linux 7.3 removed strncpy() and the NF_IP_PRI_* macros; the official
+          # 7.0.2 kernel sources (fwx_*.c) still use both. Inject a compat header
+          # into the prepared tree before any package is compiled.
+          make package/oaf/prepare V=s
           OAF_SRC=""
-          for d in build_dir/target-*/linux-zte_zx279133/open-app-filter-*/oaf/src; do
+          for d in build_dir/target-*/linux-zte_zx279133/oaf-*; do
             [ -d "$d" ] && OAF_SRC="$d"
           done
-          [ -n "$OAF_SRC" ] || { echo "::error::OAF source tree not found"; exit 1; }
+          [ -n "$OAF_SRC" ] || { echo "::error::OAF kernel source tree not found"; exit 1; }
+          echo "OAF kernel source tree: $OAF_SRC"
           cat > "$OAF_SRC/oaf_compat.h" <<'PATCH'
           #ifndef OAF_COMPAT_H
           #define OAF_COMPAT_H
@@ -314,9 +330,9 @@ jobs:
             fi
             grep -q 'oaf_compat.h' "$f" || sed -i '1i #include "oaf_compat.h"' "$f"
           done
-          grep -q 'oaf_strncpy' "$OAF_SRC/app_filter.c" || { echo "::error::OAF patch not applied"; exit 1; }
-          echo "::group::OAF kmod preflight (V=s)"
-          make -k package/feeds/packages/open-app-filter/compile V=s || { echo "::endgroup::"; echo "::error::OAF preflight compile failed"; exit 1; }
+          grep -q 'oaf_strncpy' "$OAF_SRC/fwx_main.c" || { echo "::error::OAF patch not applied"; exit 1; }
+          echo "::group::OAF 7.0.2 kmod preflight (V=s)"
+          make -k package/oaf/compile V=s || { echo "::endgroup::"; echo "::error::OAF 7.0.2 preflight compile failed"; exit 1; }
           echo "::endgroup::"
 
           (set +o pipefail; yes "" | make -j"$(nproc)") || { \
@@ -328,9 +344,9 @@ jobs:
           cp -v bin/targets/zte/zx279133/*f7005mv3*squashfs-sysupgrade.bin ../release_assets/zwrt-f7005mv3-full-squashfs-sysupgrade.bin
           cp -v bin/targets/zte/zx279133/*f7005mv3*.manifest ../release_assets/zwrt-f7005mv3-full.manifest
           # Ship OAF APKs so they can be installed on the running device without a full flash.
-          find bin/packages -type f -name '*.apk' \( \
-            -name 'kmod-oaf-*' -o -name 'appfilter-*' -o -name 'luci-app-appfilter-*' \
-            -o -name 'luci-i18n-appfilter-*' -o -name 'luci-compat-*' \
+          find bin/packages bin/targets/zte/zx279133 -type f -name '*.apk' \( \
+            -name 'kmod-oaf-*' -o -name 'appfilter-*' -o -name 'luci-app-oaf-*' \
+            -o -name 'luci-i18n-oaf-*' -o -name 'libsqlite3-*' -o -name 'libuci-lua-*' \
           \) -exec cp -v {} ../release_assets/ \;
           CCACHE_DIR="$PWD/.ccache" ccache -s || true
 
