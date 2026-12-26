@@ -275,6 +275,7 @@ jobs:
           CONFIG_PACKAGE_lsblk=y
           CONFIG_PACKAGE_blkid=y
           CONFIG_PACKAGE_kmod-oaf=y
+          CONFIG_PACKAGE_luci-app-appfilter=y
           EOF
 
           make defconfig
