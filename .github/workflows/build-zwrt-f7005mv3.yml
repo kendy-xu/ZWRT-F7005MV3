@@ -281,18 +281,39 @@ jobs:
           make defconfig
           make download -j"$(nproc)"
 
-          # Linux 7.3 builds with -Werror=implicit-function-declaration; OAF sources
-          # rely on transitive string.h. Inject the kernel header into the prepared tree.
+          # Linux 7.3 removed strncpy() and builds with -Werror=implicit-function-declaration.
+          # Provide a local equivalent and rewrite OAF's strncpy() calls in the prepared tree.
           make package/feeds/packages/open-app-filter/prepare V=s
-          for f in build_dir/target-*/linux-zte_zx279133/open-app-filter-*/oaf/src/*.c; do
+          OAF_SRC=""
+          for d in build_dir/target-*/linux-zte_zx279133/open-app-filter-*/oaf/src; do
+            [ -d "$d" ] && OAF_SRC="$d"
+          done
+          [ -n "$OAF_SRC" ] || { echo "::error::OAF source tree not found"; exit 1; }
+          cat > "$OAF_SRC/oaf_compat.h" <<'PATCH'
+          #ifndef OAF_COMPAT_H
+          #define OAF_COMPAT_H
+          #include <linux/string.h>
+          /* Linux 7.3 dropped strncpy(); keep its zero-padding semantics. */
+          static inline char *oaf_strncpy(char *dst, const char *src, size_t n)
+          {
+              size_t i = 0;
+              for (; i < n && src[i]; i++) dst[i] = src[i];
+              if (i < n) memset(dst + i, 0, n - i);
+              return dst;
+          }
+          #endif
+          PATCH
+          for f in "$OAF_SRC"/*.c; do
             [ -f "$f" ] || continue
             grep -q 'linux/string.h' "$f" || sed -i '1i #include <linux/string.h>' "$f"
+            if grep -q 'strncpy(' "$f"; then
+              sed -i 's/\bstrncpy(/oaf_strncpy(/g' "$f"
+              sed -i '1i #include "oaf_compat.h"' "$f"
+            fi
           done
-          if ! grep -q 'linux/string.h' build_dir/target-*/linux-zte_zx279133/open-app-filter-*/oaf/src/app_filter.c; then
-            echo "::error::OAF source tree not found or not patched"; exit 1
-          fi
+          grep -q 'oaf_strncpy' "$OAF_SRC/app_filter.c" || { echo "::error::OAF patch not applied"; exit 1; }
           echo "::group::OAF kmod preflight (V=s)"
-          make package/feeds/packages/open-app-filter/compile V=s || echo "::warning::OAF preflight failed; full build will retry"
+          make package/feeds/packages/open-app-filter/compile V=s || { echo "::endgroup::"; echo "::error::OAF preflight compile failed"; exit 1; }
           echo "::endgroup::"
 
           (set +o pipefail; yes "" | make -j"$(nproc)") || { \
