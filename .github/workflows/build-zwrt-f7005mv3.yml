@@ -293,6 +293,9 @@ jobs:
           #ifndef OAF_COMPAT_H
           #define OAF_COMPAT_H
           #include <linux/string.h>
+          /* NF_IP_PRI_* are enum members in uapi/linux/netfilter_ipv4.h (7.3),
+             not macros: include the header instead of defining them. */
+          #include <linux/netfilter_ipv4.h>
           /* Linux 7.3 dropped strncpy(); keep its zero-padding semantics. */
           static inline char *oaf_strncpy(char *dst, const char *src, size_t n)
           {
@@ -301,14 +304,6 @@ jobs:
               if (i < n) memset(dst + i, 0, n - i);
               return dst;
           }
-          /* Linux 7.3 de-duplicated the IPv4/IPv6 hook priority extremes;
-             only NF_IP6_PRI_FIRST/LAST remain. Values are INT_MIN/INT_MAX. */
-          #ifndef NF_IP_PRI_FIRST
-          #define NF_IP_PRI_FIRST (-2147483647 - 1)
-          #endif
-          #ifndef NF_IP_PRI_LAST
-          #define NF_IP_PRI_LAST (2147483647)
-          #endif
           #endif
           PATCH
           for f in "$OAF_SRC"/*.c; do
@@ -321,7 +316,7 @@ jobs:
           done
           grep -q 'oaf_strncpy' "$OAF_SRC/app_filter.c" || { echo "::error::OAF patch not applied"; exit 1; }
           echo "::group::OAF kmod preflight (V=s)"
-          make package/feeds/packages/open-app-filter/compile V=s || { echo "::endgroup::"; echo "::error::OAF preflight compile failed"; exit 1; }
+          make -k package/feeds/packages/open-app-filter/compile V=s || { echo "::endgroup::"; echo "::error::OAF preflight compile failed"; exit 1; }
           echo "::endgroup::"
 
           (set +o pipefail; yes "" | make -j"$(nproc)") || { \
@@ -332,6 +327,11 @@ jobs:
 
           cp -v bin/targets/zte/zx279133/*f7005mv3*squashfs-sysupgrade.bin ../release_assets/zwrt-f7005mv3-full-squashfs-sysupgrade.bin
           cp -v bin/targets/zte/zx279133/*f7005mv3*.manifest ../release_assets/zwrt-f7005mv3-full.manifest
+          # Ship OAF APKs so they can be installed on the running device without a full flash.
+          find bin/packages -type f -name '*.apk' \( \
+            -name 'kmod-oaf-*' -o -name 'appfilter-*' -o -name 'luci-app-appfilter-*' \
+            -o -name 'luci-i18n-appfilter-*' -o -name 'luci-compat-*' \
+          \) -exec cp -v {} ../release_assets/ \;
           CCACHE_DIR="$PWD/.ccache" ccache -s || true
 
       - name: Save dl/ source downloads
