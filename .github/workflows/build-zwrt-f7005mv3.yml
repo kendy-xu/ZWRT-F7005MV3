@@ -300,8 +300,8 @@ jobs:
           # into the prepared tree before any package is compiled.
           make package/oaf/prepare V=s
           OAF_SRC=""
-          for d in build_dir/target-*/linux-zte_zx279133/oaf-*; do
-            [ -d "$d" ] && OAF_SRC="$d"
+          for d in build_dir/target-*/linux-zte_zx279133/oaf*; do
+            [ -f "$d/fwx_main.c" ] && OAF_SRC="$d"
           done
           [ -n "$OAF_SRC" ] || { echo "::error::OAF kernel source tree not found"; exit 1; }
           echo "OAF kernel source tree: $OAF_SRC"
