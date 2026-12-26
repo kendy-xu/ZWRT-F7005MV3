@@ -279,6 +279,21 @@ jobs:
 
           make defconfig
           make download -j"$(nproc)"
+
+          # Linux 7.3 builds with -Werror=implicit-function-declaration; OAF sources
+          # rely on transitive string.h. Inject the kernel header into the prepared tree.
+          make package/feeds/packages/open-app-filter/prepare V=s
+          for f in build_dir/target-*/linux-zte_zx279133/open-app-filter-*/oaf/src/*.c; do
+            [ -f "$f" ] || continue
+            grep -q 'linux/string.h' "$f" || sed -i '1i #include <linux/string.h>' "$f"
+          done
+          if ! grep -q 'linux/string.h' build_dir/target-*/linux-zte_zx279133/open-app-filter-*/oaf/src/app_filter.c; then
+            echo "::error::OAF source tree not found or not patched"; exit 1
+          fi
+          echo "::group::OAF kmod preflight (V=s)"
+          make package/feeds/packages/open-app-filter/compile V=s || echo "::warning::OAF preflight failed; full build will retry"
+          echo "::endgroup::"
+
           (set +o pipefail; yes "" | make -j"$(nproc)") || { \
             echo "::group::verbose serial retry (V=s)"; \
             make -j1 V=s < /dev/null; \
